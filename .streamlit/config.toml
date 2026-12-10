@@ -6,6 +6,9 @@ secondaryBackgroundColor = "#EEF2FF"
 textColor = "#0F172A"
 font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap, sans-serif"
 baseRadius = "0.6rem"
+dataframeHeaderBackgroundColor = "#E0E7FF"
+dataframeHeaderTextColor = "#1E3A8A"
+dataframeBorderColor = "#E2E8F0"
 
 [theme.sidebar]
 backgroundColor = "#0B1F44"

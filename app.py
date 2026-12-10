@@ -76,6 +76,11 @@ section[data-testid="stSidebar"] button:disabled {opacity:.45; cursor:not-allowe
 .fmt {background:#F1F5F9; border:1px solid #E2E8F0; border-radius:14px; padding:16px 20px; font-size:.86rem; color:#334155;}
 .fmt code {background:#E2E8F0; padding:1px 6px; border-radius:6px;}
 @media (max-width: 900px) {.feat-grid {grid-template-columns: repeat(2, minmax(0,1fr));} .steps {grid-template-columns: 1fr;}}
+[data-testid="stTable"] table {border-collapse:separate; border-spacing:0; width:100%; border:1px solid #E2E8F0;
+                              border-radius:14px; overflow:hidden; font-size:.88rem;}
+[data-testid="stTable"] th {background:#E0E7FF !important; color:#1E3A8A !important; font-weight:600; text-align:left;}
+[data-testid="stTable"] td, [data-testid="stTable"] th {padding:8px 12px !important; border-bottom:1px solid #EEF2F7 !important;}
+[data-testid="stTable"] tbody tr:nth-child(even) {background:#F8FAFC;}
 .scen-banner {background:#FFF7ED; border:1px dashed #FB923C; border-radius:10px; padding:.6rem .9rem; margin-bottom:.6rem; color:#9A3412;}
 </style>
 """
@@ -303,15 +308,23 @@ with tab_map:
                "(double-click restores). ▶ Animate dispatch draws all routes leaving the depot step by step.")
 
 with tab_tab:
+    section("Vehicle schedule")
     df = pd.DataFrame([{
-        "Vehicle": d["vehicle"], "Customers": d["customers"],
-        "Sequence": " → ".join(str(x) for x in d["sequence"]),
-        "Load": d["load"], "Capacity": d["capacity"], "Utilization %": round(100 * d["utilization"], 1),
+        "Vehicle": d["vehicle"], "Stops": d["customers"],
+        "Visit sequence": " → ".join(str(x) for x in d["sequence"]),
+        "Load": d["load"], "Capacity": d["capacity"], "Utilization": round(100 * d["utilization"], 1),
         "Distance": d["distance"]} for d in res.route_details])
-    st.dataframe(df, width="stretch", hide_index=True,
-                 column_config={"Utilization %": st.column_config.ProgressColumn(
-                     "Utilization %", min_value=0, max_value=100, format="%.1f%%")})
-    st.download_button("Download vehicle table (CSV)", df.to_csv(index=False).encode("utf-8"),
+    st.dataframe(df, width="stretch", hide_index=True, height=min(640, 38 + 35 * len(df)),
+                 column_config={
+                     "Vehicle": st.column_config.NumberColumn("Vehicle", format="%d", width="small"),
+                     "Stops": st.column_config.NumberColumn("Stops", format="%d", width="small"),
+                     "Visit sequence": st.column_config.TextColumn("Visit sequence (depot → … → depot)", width="large"),
+                     "Load": st.column_config.NumberColumn("Load", format="localized"),
+                     "Capacity": st.column_config.NumberColumn("Capacity", format="localized"),
+                     "Utilization": st.column_config.ProgressColumn("Utilization", min_value=0, max_value=100,
+                                                                    format="%.1f%%", color="#2563EB"),
+                     "Distance": st.column_config.NumberColumn("Distance", format="localized")})
+    st.download_button("⬇ Download vehicle table (CSV)", df.to_csv(index=False).encode("utf-8"),
                        file_name=f"{inst.name}_routes.csv", mime="text/csv")
 
 with tab_conv:
@@ -342,10 +355,17 @@ with tab_conv:
                          yaxis_title="Best total distance", yaxis=dict(range=[y_lo - pad, y_hi + pad]),
                          xaxis=dict(range=[0, max(res.elapsed, 0.1)]))
         st.plotly_chart(cf, width="stretch")
-    cons = pd.DataFrame([{"Method": k.replace("_", " ").title(), "Distance": v["distance"], "Vehicles": v["vehicles"]}
+    names = {"clarke_wright": "Clarke–Wright savings", "sweep": "Sweep", "nearest_neighbour": "Nearest neighbour",
+             "clarke_wright_local_search": "Clarke–Wright + local search"}
+    cons = pd.DataFrame([{"Method": names.get(k, k), "Distance": v["distance"], "Vehicles": v["vehicles"]}
                          for k, v in res.constructions.items()])
-    st.markdown("**Construction heuristics (for comparison)**")
-    st.dataframe(cons, hide_index=True, width="stretch")
+    if res.total_distance is not None:
+        cons.loc[len(cons)] = {"Method": "Final plan (ruin-and-recreate)", "Distance": res.total_distance,
+                               "Vehicles": res.vehicles}
+    section("Construction heuristics vs final plan")
+    st.dataframe(cons, hide_index=True, width="stretch",
+                 column_config={"Distance": st.column_config.NumberColumn("Total distance", format="localized"),
+                                "Vehicles": st.column_config.NumberColumn("Vehicles", format="%d")})
 
 
 # ---------------- Scenario Lab (separate from the benchmark) ----------------
@@ -397,8 +417,18 @@ with tab_lab:
                      "Δ distance vs base %": None if delta is None else round(delta, 2),
                      "Elapsed (s)": round(r.elapsed, 2)})
     cmp_df = pd.DataFrame(rows)
-    st.markdown("**Comparison against the base run**")
-    st.dataframe(cmp_df, hide_index=True, width="stretch")
+    section("Comparison against the base run")
+    st.dataframe(cmp_df, hide_index=True, width="stretch",
+                 column_config={
+                     "Capacity": st.column_config.NumberColumn("Capacity", format="localized"),
+                     "Distance": st.column_config.NumberColumn("Distance", format="localized"),
+                     "Vehicles": st.column_config.NumberColumn("Vehicles", format="%d"),
+                     "LB": st.column_config.NumberColumn("Vehicle LB", format="%d"),
+                     "Avg util %": st.column_config.ProgressColumn("Avg utilization", min_value=0, max_value=100,
+                                                                  format="%.1f%%", color="#2563EB"),
+                     "Δ distance vs base %": st.column_config.NumberColumn("Δ distance vs base", format="%+.2f%%"),
+                     "Time limit (s)": st.column_config.NumberColumn("Time limit", format="%g s"),
+                     "Elapsed (s)": st.column_config.NumberColumn("Elapsed", format="%.2f s")})
     if len(rows) > 1:
         ok = cmp_df[cmp_df["Distance"].notna()]
         colors = ["#1E3A8A" if t != "SCENARIO" else "#DB2777" for t in ok["Type"]]
