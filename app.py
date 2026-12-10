@@ -10,6 +10,7 @@ import time
 
 import pandas as pd
 import plotly.graph_objects as go
+import plotly.io as pio
 import streamlit as st
 
 from cvrp.parser import VRPFormatError, parse_vrp_bytes
@@ -86,8 +87,21 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-PALETTE = ["#2563EB", "#DC2626", "#059669", "#D97706", "#7C3AED", "#DB2777", "#0891B2", "#65A30D",
-           "#EA580C", "#4F46E5", "#0D9488", "#B91C1C", "#9333EA", "#CA8A04", "#0284C7", "#16A34A"]
+PALETTE = ["#1F77B4", "#FF7F0E", "#2CA02C", "#D62728", "#9467BD", "#8C564B", "#E377C2", "#17BECF",
+           "#BCBD22", "#393B79", "#637939", "#8C6D31", "#843C39", "#7B4173", "#3182BD", "#E6550D",
+           "#31A354", "#756BB1", "#636363", "#0E7490"]
+
+pio.templates["g7"] = go.layout.Template(layout=dict(
+    font=dict(family="Inter, sans-serif", size=12, color="#0F172A"),
+    paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+    colorway=PALETTE,
+    margin=dict(l=16, r=16, t=40, b=16),
+    xaxis=dict(gridcolor="#E9EEF5", zerolinecolor="#E9EEF5", linecolor="#CBD5E1", ticks="", title_font=dict(size=12)),
+    yaxis=dict(gridcolor="#E9EEF5", zerolinecolor="#E9EEF5", linecolor="#CBD5E1", ticks="", title_font=dict(size=12)),
+    legend=dict(bgcolor="rgba(255,255,255,0.85)", bordercolor="#E2E8F0", borderwidth=1, font=dict(size=11)),
+    hoverlabel=dict(bgcolor="#FFFFFF", bordercolor="#CBD5E1", font=dict(family="Inter, sans-serif", size=12, color="#0F172A")),
+    title=dict(font=dict(size=14))))
+pio.templates.default = "plotly_white+g7"
 
 
 def kpi(col, icon, label, value, sub="", tone=""):
@@ -234,33 +248,37 @@ def make_map(highlight=None, frac=1.0):
         col = PALETTE[k % len(PALETTE)]
         on = not highlight or d["vehicle"] in highlight
         op = 1.0 if on else 0.12
-        fig.add_trace(go.Scatter(x=xs, y=ys, mode="lines", line=dict(color=col, width=3 if (on and highlight) else 2),
+        fig.add_trace(go.Scatter(x=xs, y=ys, mode="lines", line=dict(color=col, width=3.6 if (on and highlight) else 2.6),
                                  opacity=op, hoverinfo="skip", legendgroup=f"v{k}", name=f"Vehicle {d['vehicle']}"))
         cust = [n for n in seq if n != inst.depot_id]
         pos = {n: p + 1 for p, n in enumerate(d["sequence"][1:-1])}
         fig.add_trace(go.Scatter(
             x=[inst.coords[idx[n]][0] for n in cust], y=[inst.coords[idx[n]][1] for n in cust],
             mode="markers", legendgroup=f"v{k}", showlegend=False, opacity=op,
-            marker=dict(color=col, size=[6 + 12 * inst.demands[idx[n]] / dmax for n in cust],
+            marker=dict(color=col, size=[5 + 7 * inst.demands[idx[n]] / dmax for n in cust],
                         line=dict(color="white", width=0.6)),
-            customdata=[[n, inst.demands[idx[n]], d["vehicle"], pos[n], d["customers"]] for n in cust],
-            hovertemplate="Customer %{customdata[0]}<br>Demand %{customdata[1]}<br>Vehicle %{customdata[2]}"
-                          "<br>Stop %{customdata[3]} of %{customdata[4]}<extra></extra>"))
+            customdata=[[n, inst.demands[idx[n]], d["vehicle"], pos[n], d["customers"], d["load"], d["capacity"],
+                         d["distance"]] for n in cust],
+            hovertemplate="<b>Customer %{customdata[0]}</b> · demand %{customdata[1]}<br>"
+                          "Vehicle %{customdata[2]} · stop %{customdata[3]} of %{customdata[4]}<br>"
+                          "Route load %{customdata[5]}/%{customdata[6]} · route distance %{customdata[7]:,}"
+                          "<extra></extra>"))
         if frac < 1.0 and len(seq) > 1:
             fig.add_trace(go.Scatter(x=[xs[-1]], y=[ys[-1]], mode="markers", showlegend=False, hoverinfo="skip",
                                      marker=dict(symbol="triangle-up", size=12, color=col,
                                                  line=dict(color="#0F172A", width=1))))
     dx, dy = inst.coords[0]
-    fig.add_trace(go.Scatter(x=[dx], y=[dy], mode="markers", name="Depot",
-                             marker=dict(symbol="star", size=22, color="#0B1F44", line=dict(color="#FACC15", width=2)),
-                             hovertemplate=f"Depot {inst.depot_id}<extra></extra>"))
+    fig.add_trace(go.Scatter(x=[dx], y=[dy], mode="markers+text", name="Depot", text=["Depot"],
+                             textposition="top center", textfont=dict(size=12, color="#0B1F44", family="Inter"),
+                             marker=dict(symbol="star", size=24, color="#0B1F44", line=dict(color="#FACC15", width=2)),
+                             hovertemplate=f"<b>Depot {inst.depot_id}</b><br>{len(res.route_details)} vehicles start and end here<extra></extra>"))
     pad_x = 0.03 * (max(xs_all) - min(xs_all) or 1)
     pad_y = 0.03 * (max(ys_all) - min(ys_all) or 1)
-    fig.update_layout(height=680, margin=dict(l=10, r=10, t=10, b=10), plot_bgcolor="#FFFFFF",
-                      legend=dict(itemclick="toggleothers", font=dict(size=10)), uirevision="map",
-                      xaxis=dict(showgrid=True, gridcolor="#EEF2F7", zeroline=False,
-                                 range=[min(xs_all) - pad_x, max(xs_all) + pad_x]),
-                      yaxis=dict(showgrid=True, gridcolor="#EEF2F7", zeroline=False, scaleanchor="x", scaleratio=1,
+    fig.update_layout(height=700, margin=dict(l=8, r=8, t=8, b=8), uirevision="map",
+                      legend=dict(itemclick="toggleothers", title=dict(text="Vehicles"), font=dict(size=10),
+                                  itemsizing="constant", tracegroupgap=0, yanchor="top", y=1, x=1.01),
+                      xaxis=dict(visible=False, range=[min(xs_all) - pad_x, max(xs_all) + pad_x]),
+                      yaxis=dict(visible=False, scaleanchor="x", scaleratio=1,
                                  range=[min(ys_all) - pad_y, max(ys_all) + pad_y]))
     return fig
 
@@ -301,14 +319,28 @@ with tab_conv:
         tr = pd.DataFrame(res.trace, columns=["elapsed", "best_distance", "objective"])
         tr = pd.concat([tr, pd.DataFrame([{"elapsed": res.elapsed, "best_distance": tr["best_distance"].iloc[-1],
                                            "objective": tr["objective"].iloc[-1]}])])
-        cf = go.Figure(go.Scatter(x=tr["elapsed"], y=tr["best_distance"], mode="lines+markers",
-                                  line=dict(shape="hv", color="#2563EB", width=2.5), marker=dict(size=4),
-                                  name="Best distance"))
         cw = res.constructions.get("clarke_wright", {}).get("distance")
+        y_lo = min(tr["best_distance"].min(), cw or tr["best_distance"].min())
+        y_hi = max(tr["best_distance"].max(), cw or 0)
+        pad = 0.08 * max(1, y_hi - y_lo)
+        cf = go.Figure(go.Scatter(x=tr["elapsed"], y=tr["best_distance"], mode="lines",
+                                  line=dict(shape="hv", color="#2563EB", width=2.5),
+                                  fill="tozeroy", fillcolor="rgba(37,99,235,0.12)", name="Best distance",
+                                  hovertemplate="%{x:.2f} s · best %{y:,}<extra></extra>"))
         if cw:
-            cf.add_hline(y=cw, line_dash="dot", line_color="#94A3B8", annotation_text=f"Clarke–Wright {cw:,}")
-        cf.update_layout(height=420, margin=dict(l=10, r=10, t=30, b=10), plot_bgcolor="#FFFFFF",
-                         xaxis_title="Elapsed optimisation time (s)", yaxis_title="Best total distance")
+            cf.add_hline(y=cw, line_dash="dot", line_color="#94A3B8")
+            cf.add_annotation(x=0, y=cw, xanchor="left", yanchor="bottom", showarrow=False,
+                              text=f"Clarke–Wright start · {cw:,}", font=dict(size=11, color="#475569"))
+        if res.time_to_best is not None and res.total_distance is not None:
+            cf.add_trace(go.Scatter(x=[res.time_to_best], y=[res.total_distance], mode="markers",
+                                    marker=dict(size=11, color="#16A34A", line=dict(color="#fff", width=2)),
+                                    name="Best found", hovertemplate="best %{y:,} at %{x:.2f} s<extra></extra>"))
+            cf.add_annotation(x=res.time_to_best, y=res.total_distance, ax=-60, ay=-40, arrowcolor="#16A34A",
+                              text=f"Best {res.total_distance:,} at {res.time_to_best:.1f} s",
+                              font=dict(size=11, color="#166534"), bgcolor="rgba(255,255,255,.9)")
+        cf.update_layout(height=420, showlegend=False, xaxis_title="Elapsed optimisation time (s)",
+                         yaxis_title="Best total distance", yaxis=dict(range=[y_lo - pad, y_hi + pad]),
+                         xaxis=dict(range=[0, max(res.elapsed, 0.1)]))
         st.plotly_chart(cf, width="stretch")
     cons = pd.DataFrame([{"Method": k.replace("_", " ").title(), "Distance": v["distance"], "Vehicles": v["vehicles"]}
                          for k, v in res.constructions.items()])
@@ -376,7 +408,7 @@ with tab_lab:
         bc.add_trace(go.Scatter(x=ok["Run"], y=ok["Vehicles"], yaxis="y2", mode="markers+text",
                                 marker=dict(size=12, color="#F59E0B", symbol="diamond"),
                                 text=ok["Vehicles"], textposition="top center", name="Vehicles"))
-        bc.update_layout(height=420, margin=dict(l=10, r=10, t=30, b=10), plot_bgcolor="#FFFFFF",
+        bc.update_layout(height=420,
                          yaxis=dict(title="Total distance"),
                          yaxis2=dict(title="Vehicles", overlaying="y", side="right", rangemode="tozero"),
                          legend=dict(orientation="h", y=1.08))
