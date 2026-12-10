@@ -12,7 +12,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from cvrp.parser import VRPFormatError, parse_vrp_bytes
-from cvrp.solve import DEFAULT_BENCHMARK, solve
+from cvrp.solve import DEFAULT_BENCHMARK, Scenario, solve
 
 st.set_page_config(page_title="Group 7 · Route Control Tower", page_icon="🚚", layout="wide")
 
@@ -35,6 +35,8 @@ CSS = """
 .b-bad {background:#FEE2E2; color:#991B1B; border:1px solid #FCA5A5;}
 .b-bench {background:#DBEAFE; color:#1E3A8A; border:1px solid #93C5FD;}
 .b-custom {background:#FEF3C7; color:#92400E; border:1px solid #FCD34D;}
+.b-scen {background:#FCE7F3; color:#9D174D; border:1px solid #F9A8D4;}
+.scen-banner {background:#FFF7ED; border:1px dashed #FB923C; border-radius:10px; padding:.6rem .9rem; margin-bottom:.6rem; color:#9A3412;}
 </style>
 """
 st.markdown(CSS, unsafe_allow_html=True)
@@ -82,6 +84,7 @@ except VRPFormatError as e:
 if st.session_state.get("file_key") != key:
     st.session_state["file_key"] = key
     st.session_state.pop("result", None)
+    st.session_state["scenarios"] = []
 
 lb = -(-inst.total_demand // inst.capacity)
 st.markdown(f"**Instance:** `{inst.name}` · {inst.n_customers} customers · capacity {inst.capacity} · "
@@ -133,7 +136,7 @@ if not res.routes:
     st.stop()
 
 # ---------------- map ----------------
-tab_map, tab_tab, tab_conv = st.tabs(["Route map", "Vehicle table", "Convergence"])
+tab_map, tab_tab, tab_conv, tab_lab = st.tabs(["Route map", "Vehicle table", "Convergence", "🧪 Scenario Lab · SCENARIO"])
 idx = inst.id_to_index()
 with tab_map:
     fig = go.Figure()
@@ -194,3 +197,75 @@ with tab_conv:
                          for k, v in res.constructions.items()])
     st.markdown("**Construction heuristics (for comparison)**")
     st.dataframe(cons, hide_index=True, width="stretch")
+
+
+# ---------------- Scenario Lab (separate from the benchmark) ----------------
+def _avg_util(r):
+    return (sum(d["utilization"] for d in r.route_details) / len(r.route_details)) if r.route_details else None
+
+
+with tab_lab:
+    st.markdown('<div class="scen-banner"><span class="badge b-scen">SCENARIO</span> '
+                "What-if runs under changed operating conditions. These results are <b>not benchmark results</b> "
+                "and are never mixed with the benchmark run shown in the other tabs.</div>", unsafe_allow_html=True)
+    s1, s2, s3 = st.columns(3)
+    cap_mult = s1.slider("Capacity multiplier", 0.50, 2.00, 1.00, 0.05,
+                         help="Vehicle capacity = floor(original capacity × multiplier).")
+    maxv = s2.number_input("Maximum vehicles (0 = unlimited)", min_value=0, max_value=1000, value=0, step=1)
+    budget = s3.radio("Time budget", [5, 10, 30], index=1, horizontal=True, format_func=lambda x: f"{x} s")
+    new_cap = max(1, int(cap_mult * inst.capacity + 1e-9))
+    st.caption(f"Scenario capacity {new_cap} (original {inst.capacity}) · vehicle lower bound "
+               f"{-(-inst.total_demand // new_cap)} · seed {int(seed)}")
+    if st.button("Run scenario", type="primary"):
+        sc = Scenario(capacity_multiplier=float(cap_mult), max_vehicles=int(maxv) if maxv > 0 else None)
+        sbar = st.progress(0.0, text="Running scenario…")
+
+        def on_sc(p):
+            sbar.progress(min(1.0, p["elapsed"] / p["time_limit"]),
+                          text=f"SCENARIO {p['elapsed']:.1f} s · best {p.get('best_distance') or '—'}")
+
+        r = solve(inst, time_limit=float(budget), seed=int(seed), scenario=sc, progress_callback=on_sc)
+        sbar.progress(1.0, text=f"Scenario done in {r.elapsed:.2f} s")
+        label = f"S{len(st.session_state.setdefault('scenarios', [])) + 1}: cap×{cap_mult:.2f}" + \
+                (f", ≤{int(maxv)} veh" if maxv > 0 else "") + f", {budget}s"
+        st.session_state["scenarios"].append((label, budget, r))
+        if not r.feasible:
+            st.warning(r.message)
+
+    rows = [{"Run": f"Base run ({res.mode})", "Type": "BENCHMARK" if res.mode == "benchmark" else res.mode.upper(),
+             "Capacity": res.capacity, "Max vehicles": "unlimited", "Time limit (s)": res.time_limit,
+             "Status": res.status, "Distance": res.total_distance, "Vehicles": res.vehicles,
+             "LB": res.lower_bound_vehicles, "Avg util %": round(100 * _avg_util(res), 1) if _avg_util(res) else None,
+             "Δ distance vs base %": 0.0, "Elapsed (s)": round(res.elapsed, 2)}]
+    for label, budget_s, r in st.session_state.get("scenarios", []):
+        u = _avg_util(r)
+        delta = (100 * (r.total_distance - res.total_distance) / res.total_distance
+                 if r.total_distance is not None and res.total_distance else None)
+        rows.append({"Run": label, "Type": "SCENARIO", "Capacity": r.capacity,
+                     "Max vehicles": r.scenario.get("max_vehicles") or "unlimited", "Time limit (s)": budget_s,
+                     "Status": r.status, "Distance": r.total_distance, "Vehicles": r.vehicles if r.routes else None,
+                     "LB": r.lower_bound_vehicles, "Avg util %": round(100 * u, 1) if u else None,
+                     "Δ distance vs base %": None if delta is None else round(delta, 2),
+                     "Elapsed (s)": round(r.elapsed, 2)})
+    cmp_df = pd.DataFrame(rows)
+    st.markdown("**Comparison against the base run**")
+    st.dataframe(cmp_df, hide_index=True, width="stretch")
+    if len(rows) > 1:
+        ok = cmp_df[cmp_df["Distance"].notna()]
+        colors = ["#1E3A8A" if t != "SCENARIO" else "#DB2777" for t in ok["Type"]]
+        bc = go.Figure()
+        bc.add_trace(go.Bar(x=ok["Run"], y=ok["Distance"], marker_color=colors, name="Distance",
+                            text=ok["Distance"], textposition="outside"))
+        bc.add_trace(go.Scatter(x=ok["Run"], y=ok["Vehicles"], yaxis="y2", mode="markers+text",
+                                marker=dict(size=12, color="#F59E0B", symbol="diamond"),
+                                text=ok["Vehicles"], textposition="top center", name="Vehicles"))
+        bc.update_layout(height=420, margin=dict(l=10, r=10, t=30, b=10), plot_bgcolor="#FFFFFF",
+                         yaxis=dict(title="Total distance"),
+                         yaxis2=dict(title="Vehicles", overlaying="y", side="right", rangemode="tozero"),
+                         legend=dict(orientation="h", y=1.08))
+        st.plotly_chart(bc, width="stretch")
+        st.download_button("Download comparison (CSV)", cmp_df.to_csv(index=False).encode("utf-8"),
+                           file_name=f"{inst.name}_scenario_comparison.csv", mime="text/csv")
+        if st.button("Clear scenario runs"):
+            st.session_state["scenarios"] = []
+            st.rerun()
