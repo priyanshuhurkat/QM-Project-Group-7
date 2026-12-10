@@ -1,0 +1,65 @@
+# --- Instructor-provided files and private development record (must never be committed) ---
+*.vrp
+NOTE.md
+PROBLEM_STATEMENT.md
+MANDATORY_PROJECT_REQUIREMENTS.md
+
+# --- Local results and logs ---
+results/
+logs/
+*.log
+
+# --- Virtual environments ---
+.venv/
+venv/
+env/
+ENV/
+.env/
+virtualenv/
+.virtualenv/
+.conda/
+conda-env/
+
+# --- Python caches / build artifacts ---
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# --- Temporary / editor / OS files ---
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+*~
+tmp/
+temp/
+.ipynb_checkpoints/
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# --- Secrets and credentials ---
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.pfx
+credentials
+credentials.*
+*credentials*.json
+secrets.*
+.streamlit/secrets.toml
+
+# --- Keep Streamlit config tracked ---
+!.streamlit/
+!.streamlit/config.toml
