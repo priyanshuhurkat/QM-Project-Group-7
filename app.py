@@ -37,14 +37,33 @@ CSS = """
 .b-bench {background:#DBEAFE; color:#1E3A8A; border:1px solid #93C5FD;}
 .b-custom {background:#FEF3C7; color:#92400E; border:1px solid #FCD34D;}
 .b-scen {background:#FCE7F3; color:#9D174D; border:1px solid #F9A8D4;}
+.hero-kicker {font-size:.72rem; letter-spacing:.14em; color:#93C5FD; font-weight:600; margin-bottom:.2rem;}
+.feat-grid {display:grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 8px 0 24px 0;}
+.feat {background:#fff; border:1px solid #E2E8F0; border-radius:14px; padding:20px; box-shadow:0 4px 14px rgba(15,23,42,.06);}
+.feat .ic {width:44px; height:44px; border-radius:12px; display:flex; align-items:center; justify-content:center;
+           font-size:1.35rem; background:linear-gradient(135deg,#DBEAFE,#EEF2FF); margin-bottom:12px;}
+.feat h4 {margin:0 0 6px 0; font-size:1rem; font-weight:700; color:#0F172A;}
+.feat p {margin:0; font-size:.86rem; color:#475569; line-height:1.45;}
+.steps {display:grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap:16px; margin: 0 0 24px 0;}
+.step {display:flex; gap:14px; align-items:flex-start; background:#fff; border:1px solid #E2E8F0; border-radius:14px;
+       padding:16px 20px; box-shadow:0 4px 14px rgba(15,23,42,.06); position:relative;}
+.step .num {flex:0 0 36px; height:36px; border-radius:999px; background:#2563EB; color:#fff; font-weight:700;
+            display:flex; align-items:center; justify-content:center;}
+.step h5 {margin:2px 0 4px 0; font-size:.98rem; font-weight:700; color:#0F172A;}
+.step p {margin:0; font-size:.84rem; color:#475569;}
+.sec-h {display:flex; align-items:center; gap:10px; font-size:1.05rem; font-weight:700; color:#0F172A; margin: 8px 0 12px 0;}
+.sec-h::before {content:""; width:4px; height:18px; border-radius:4px; background:#2563EB; display:inline-block;}
+.fmt {background:#F1F5F9; border:1px solid #E2E8F0; border-radius:14px; padding:16px 20px; font-size:.86rem; color:#334155;}
+.fmt code {background:#E2E8F0; padding:1px 6px; border-radius:6px;}
+@media (max-width: 900px) {.feat-grid {grid-template-columns: repeat(2, minmax(0,1fr));} .steps {grid-template-columns: 1fr;}}
 .scen-banner {background:#FFF7ED; border:1px dashed #FB923C; border-radius:10px; padding:.6rem .9rem; margin-bottom:.6rem; color:#9A3412;}
 </style>
 """
 st.markdown(CSS, unsafe_allow_html=True)
 st.markdown(
-    '<div class="hero"><h1>Group 7 · Route Control Tower</h1>'
-    '<p>Capacitated vehicle routing decision support — own Clarke–Wright + granular local search + '
-    'ruin-and-recreate engine, independently validated.</p></div>',
+    '<div class="hero"><div class="hero-kicker">GROUP 7 · OPERATIONS RESEARCH CONSULTING</div>'
+    '<h1>Route Control Tower</h1>'
+    '<p>Capacitated Vehicle Routing · Decision Support · Group 7</p></div>',
     unsafe_allow_html=True,
 )
 
@@ -71,7 +90,29 @@ with st.sidebar:
     run = st.button("Optimize", type="primary", width="stretch", disabled=up is None)
 
 if up is None:
-    st.info("Upload a `.vrp` file in the sidebar to begin. Files are processed in memory for this session only.")
+    st.markdown("""
+<div class="sec-h">What this tool does</div>
+<div class="feat-grid">
+ <div class="feat"><div class="ic">⚡</div><h4>Optimize in 30 s</h4>
+  <p>Clarke–Wright start, granular local search and ruin-and-recreate deliver a feasible plan within the 30-second budget.</p></div>
+ <div class="feat"><div class="ic">🗺️</div><h4>Interactive route map</h4>
+  <p>Depot, customers and every vehicle route with visit sequence, load and distance on hover; highlight or animate dispatch.</p></div>
+ <div class="feat"><div class="ic">🧪</div><h4>Scenario Lab</h4>
+  <p>Change capacity, cap the fleet or vary the time budget and compare what-if plans side by side with the benchmark.</p></div>
+ <div class="feat"><div class="ic">✅</div><h4>Independently validated</h4>
+  <p>Every plan is re-checked from the input: each customer once, depot start/end, loads within capacity, distance recomputed.</p></div>
+</div>
+<div class="sec-h">How it works</div>
+<div class="steps">
+ <div class="step"><div class="num">1</div><div><h5>Upload .vrp</h5><p>Drop a CVRP file in the sidebar. It is read in memory for your session only.</p></div></div>
+ <div class="step"><div class="num">2</div><div><h5>Optimize</h5><p>Keep the benchmark defaults (30 s, seed 42) or adjust them, then press <b>Optimize</b>.</p></div></div>
+ <div class="step"><div class="num">3</div><div><h5>Explore &amp; compare</h5><p>Review KPIs, routes, vehicle loads and convergence; test scenarios in the Scenario Lab.</p></div></div>
+</div>
+<div class="fmt"><b>Accepted input.</b> Standard TSPLIB-style CVRP text files (any filename) with <code>EDGE_WEIGHT_TYPE : EUC_2D</code>,
+<code>CAPACITY</code>, <code>NODE_COORD_SECTION</code>, <code>DEMAND_SECTION</code> and <code>DEPOT_SECTION</code> (terminated by <code>-1</code>).
+Node IDs need not be contiguous and the depot need not be node 1. Distances are integer:
+<code>floor(sqrt(dx² + dy²) + 0.5)</code> per edge.</div>
+""", unsafe_allow_html=True)
     st.stop()
 
 data = up.getvalue()
