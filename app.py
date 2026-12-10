@@ -1,0 +1,196 @@
+"""Group 7 · Route Control Tower — Streamlit front end for the cvrp engine.
+
+Uses exactly the same solver and defaults as the CLI (cvrp.solve.solve / DEFAULT_BENCHMARK).
+Uploaded files are parsed in memory and kept only in this browser session's state.
+"""
+from __future__ import annotations
+
+import hashlib
+
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+from cvrp.parser import VRPFormatError, parse_vrp_bytes
+from cvrp.solve import DEFAULT_BENCHMARK, solve
+
+st.set_page_config(page_title="Group 7 · Route Control Tower", page_icon="🚚", layout="wide")
+
+CSS = """
+<style>
+.block-container {padding-top: 1.6rem;}
+.hero {background: linear-gradient(120deg, #0B1F44 0%, #1E40AF 55%, #2563EB 100%);
+       color: #fff; padding: 1.3rem 1.6rem; border-radius: 14px; margin-bottom: 1rem;
+       box-shadow: 0 6px 20px rgba(37,99,235,.25);}
+.hero h1 {color:#fff; font-size: 1.9rem; margin: 0; font-weight: 700; letter-spacing: -.02em;}
+.hero p {color: #DBEAFE; margin: .3rem 0 0 0; font-size: .95rem;}
+.kpi {background:#fff; border:1px solid #E2E8F0; border-radius:12px; padding:.85rem 1rem;
+      box-shadow: 0 1px 3px rgba(15,23,42,.06); height: 100%;}
+.kpi .lbl {font-size:.74rem; text-transform: uppercase; letter-spacing:.06em; color:#64748B; font-weight:600;}
+.kpi .val {font-size:1.45rem; font-weight:700; color:#0F172A; margin-top:.15rem;}
+.kpi .sub {font-size:.78rem; color:#64748B;}
+.badge {display:inline-block; padding:.28rem .7rem; border-radius:999px; font-size:.78rem;
+        font-weight:700; letter-spacing:.05em; margin-right:.4rem;}
+.b-ok {background:#DCFCE7; color:#166534; border:1px solid #86EFAC;}
+.b-bad {background:#FEE2E2; color:#991B1B; border:1px solid #FCA5A5;}
+.b-bench {background:#DBEAFE; color:#1E3A8A; border:1px solid #93C5FD;}
+.b-custom {background:#FEF3C7; color:#92400E; border:1px solid #FCD34D;}
+</style>
+"""
+st.markdown(CSS, unsafe_allow_html=True)
+st.markdown(
+    '<div class="hero"><h1>Group 7 · Route Control Tower</h1>'
+    '<p>Capacitated vehicle routing decision support — own Clarke–Wright + granular local search + '
+    'ruin-and-recreate engine, independently validated.</p></div>',
+    unsafe_allow_html=True,
+)
+
+PALETTE = ["#2563EB", "#DC2626", "#059669", "#D97706", "#7C3AED", "#DB2777", "#0891B2", "#65A30D",
+           "#EA580C", "#4F46E5", "#0D9488", "#B91C1C", "#9333EA", "#CA8A04", "#0284C7", "#16A34A"]
+
+
+def kpi(col, label, value, sub=""):
+    col.markdown(f'<div class="kpi"><div class="lbl">{label}</div><div class="val">{value}</div>'
+                 f'<div class="sub">{sub}</div></div>', unsafe_allow_html=True)
+
+
+# ---------------- sidebar ----------------
+with st.sidebar:
+    st.markdown("### Problem input")
+    up = st.file_uploader("Upload a CVRP .vrp file", type=None,
+                          help="Standard TSPLIB-style CVRP file (EUC_2D). Any filename is accepted.")
+    st.markdown("### Run settings")
+    time_limit = st.slider("Time limit (s)", 1, 30, int(DEFAULT_BENCHMARK.time_limit))
+    seed = st.number_input("Random seed", min_value=0, max_value=2**31 - 1, value=DEFAULT_BENCHMARK.seed, step=1)
+    is_default = time_limit == DEFAULT_BENCHMARK.time_limit and seed == DEFAULT_BENCHMARK.seed
+    st.caption("Default benchmark: original capacity, unlimited homogeneous fleet, integer EUC_2D distance, "
+               "30 s, seed 42." + ("" if is_default else " **Current settings differ from the benchmark.**"))
+    run = st.button("Optimize", type="primary", width="stretch", disabled=up is None)
+
+if up is None:
+    st.info("Upload a `.vrp` file in the sidebar to begin. Files are processed in memory for this session only.")
+    st.stop()
+
+data = up.getvalue()
+key = hashlib.sha256(data).hexdigest()
+try:
+    inst = parse_vrp_bytes(data, up.name)
+except VRPFormatError as e:
+    st.error(f"Could not read this file: {e}")
+    st.stop()
+
+if st.session_state.get("file_key") != key:
+    st.session_state["file_key"] = key
+    st.session_state.pop("result", None)
+
+lb = -(-inst.total_demand // inst.capacity)
+st.markdown(f"**Instance:** `{inst.name}` · {inst.n_customers} customers · capacity {inst.capacity} · "
+            f"total demand {inst.total_demand} · depot ID {inst.depot_id} · vehicle lower bound {lb}")
+
+if run:
+    bar = st.progress(0.0, text="Starting optimisation…")
+
+    def on_progress(p):
+        frac = min(1.0, p["elapsed"] / max(1e-9, p["time_limit"]))
+        best = p.get("best_distance")
+        bar.progress(frac, text=f"{p['elapsed']:.1f} s · iteration {p['iterations']} · best distance "
+                               f"{best if best is not None else '—'}")
+
+    res = solve(inst, time_limit=float(time_limit), seed=int(seed), progress_callback=on_progress)
+    bar.progress(1.0, text=f"Done in {res.elapsed:.2f} s")
+    st.session_state["result"] = res
+
+res = st.session_state.get("result")
+if res is None:
+    st.stop()
+
+# ---------------- badges + KPIs ----------------
+feas_b = ('<span class="badge b-ok">FEASIBLE</span>' if res.feasible
+          else '<span class="badge b-bad">NOT FEASIBLE</span>')
+mode_b = ('<span class="badge b-bench">BENCHMARK</span>' if res.mode == "benchmark"
+          else f'<span class="badge b-custom">{res.mode.upper()}</span>')
+st.markdown(feas_b + mode_b + f'<span style="color:#64748B;font-size:.85rem">{res.message}</span>',
+            unsafe_allow_html=True)
+st.write("")
+
+util = (sum(d["utilization"] for d in res.route_details) / len(res.route_details)) if res.route_details else 0
+c = st.columns(6)
+kpi(c[0], "Total distance", f"{res.total_distance:,}" if res.total_distance is not None else "—",
+    f"Clarke–Wright start {res.constructions.get('clarke_wright', {}).get('distance', '—'):,}"
+    if res.constructions else "")
+kpi(c[1], "Vehicles", f"{res.vehicles}", f"lower bound {res.lower_bound_vehicles}")
+kpi(c[2], "Avg utilization", f"{100 * util:.1f}%", f"capacity {res.capacity}")
+kpi(c[3], "Elapsed time", f"{res.elapsed:.2f} s", f"limit {res.time_limit:g} s · seed {res.seed}")
+kpi(c[4], "Time of best", f"{res.time_to_best:.2f} s" if res.time_to_best is not None else "—",
+    f"{res.iterations} iterations")
+kpi(c[5], "Validator", "PASS" if res.validation.get("feasible") else "FAIL",
+    "coverage · depot · loads · distance" if res.validation.get("feasible")
+    else "; ".join(res.validation.get("errors", [])[:2]))
+st.write("")
+
+if not res.routes:
+    st.warning(res.message)
+    st.stop()
+
+# ---------------- map ----------------
+tab_map, tab_tab, tab_conv = st.tabs(["Route map", "Vehicle table", "Convergence"])
+idx = inst.id_to_index()
+with tab_map:
+    fig = go.Figure()
+    dmax = max(inst.demands[1:]) or 1
+    for k, d in enumerate(res.route_details):
+        seq = d["sequence"]
+        xs = [inst.coords[idx[n]][0] for n in seq]
+        ys = [inst.coords[idx[n]][1] for n in seq]
+        col = PALETTE[k % len(PALETTE)]
+        fig.add_trace(go.Scatter(x=xs, y=ys, mode="lines", line=dict(color=col, width=2),
+                                 hoverinfo="skip", legendgroup=f"v{k}", name=f"Vehicle {d['vehicle']}"))
+        cust = seq[1:-1]
+        fig.add_trace(go.Scatter(
+            x=xs[1:-1], y=ys[1:-1], mode="markers", legendgroup=f"v{k}", showlegend=False,
+            marker=dict(color=col, size=[6 + 12 * inst.demands[idx[n]] / dmax for n in cust],
+                        line=dict(color="white", width=0.6)),
+            customdata=[[n, inst.demands[idx[n]], d["vehicle"], p + 1, len(cust)] for p, n in enumerate(cust)],
+            hovertemplate="Customer %{customdata[0]}<br>Demand %{customdata[1]}<br>Vehicle %{customdata[2]}"
+                          "<br>Stop %{customdata[3]} of %{customdata[4]}<extra></extra>"))
+    dx, dy = inst.coords[0]
+    fig.add_trace(go.Scatter(x=[dx], y=[dy], mode="markers", name="Depot",
+                             marker=dict(symbol="star", size=22, color="#0B1F44", line=dict(color="#FACC15", width=2)),
+                             hovertemplate=f"Depot {inst.depot_id}<extra></extra>"))
+    fig.update_layout(height=680, margin=dict(l=10, r=10, t=10, b=10), plot_bgcolor="#FFFFFF",
+                      legend=dict(itemclick="toggleothers", font=dict(size=10)),
+                      xaxis=dict(showgrid=True, gridcolor="#EEF2F7", zeroline=False),
+                      yaxis=dict(showgrid=True, gridcolor="#EEF2F7", zeroline=False, scaleanchor="x", scaleratio=1))
+    st.plotly_chart(fig, width="stretch")
+    st.caption("Click a vehicle in the legend to show only that route; double-click to restore all.")
+
+with tab_tab:
+    df = pd.DataFrame([{
+        "Vehicle": d["vehicle"], "Customers": d["customers"],
+        "Sequence": " → ".join(str(x) for x in d["sequence"]),
+        "Load": d["load"], "Capacity": d["capacity"], "Utilization %": round(100 * d["utilization"], 1),
+        "Distance": d["distance"]} for d in res.route_details])
+    st.dataframe(df, width="stretch", hide_index=True,
+                 column_config={"Utilization %": st.column_config.ProgressColumn(
+                     "Utilization %", min_value=0, max_value=100, format="%.1f%%")})
+    st.download_button("Download vehicle table (CSV)", df.to_csv(index=False).encode("utf-8"),
+                       file_name=f"{inst.name}_routes.csv", mime="text/csv")
+
+with tab_conv:
+    if res.trace:
+        tr = pd.DataFrame(res.trace, columns=["elapsed", "best_distance", "objective"])
+        tr = pd.concat([tr, pd.DataFrame([{"elapsed": res.elapsed, "best_distance": tr["best_distance"].iloc[-1],
+                                           "objective": tr["objective"].iloc[-1]}])])
+        cf = go.Figure(go.Scatter(x=tr["elapsed"], y=tr["best_distance"], mode="lines+markers",
+                                  line=dict(shape="hv", color="#2563EB", width=2.5), marker=dict(size=4),
+                                  name="Best distance"))
+        cw = res.constructions.get("clarke_wright", {}).get("distance")
+        if cw:
+            cf.add_hline(y=cw, line_dash="dot", line_color="#94A3B8", annotation_text=f"Clarke–Wright {cw:,}")
+        cf.update_layout(height=420, margin=dict(l=10, r=10, t=30, b=10), plot_bgcolor="#FFFFFF",
+                         xaxis_title="Elapsed optimisation time (s)", yaxis_title="Best total distance")
+        st.plotly_chart(cf, width="stretch")
+    cons = pd.DataFrame([{"Method": k.replace("_", " ").title(), "Distance": v["distance"], "Vehicles": v["vehicles"]}
+                         for k, v in res.constructions.items()])
+    st.markdown("**Construction heuristics (for comparison)**")
+    st.dataframe(cons, hide_index=True, width="stretch")
