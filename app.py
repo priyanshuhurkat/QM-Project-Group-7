@@ -137,7 +137,7 @@ if not res.routes:
     st.stop()
 
 # ---------------- map ----------------
-tab_map, tab_tab, tab_conv, tab_lab = st.tabs(["Route map", "Vehicle table", "Convergence", "🧪 Scenario Lab · SCENARIO"])
+tab_map, tab_tab, tab_conv, tab_lab, tab_meth = st.tabs(["Route map", "Vehicle table", "Convergence", "🧪 Scenario Lab · SCENARIO", "Methodology & compliance"])
 idx = inst.id_to_index()
 def make_map(highlight=None, frac=1.0):
     """Route map. ``highlight``: set of vehicle numbers drawn at full strength (others fade).
@@ -307,3 +307,58 @@ with tab_lab:
         if st.button("Clear scenario runs"):
             st.session_state["scenarios"] = []
             st.rerun()
+
+
+# ---------------- Methodology & compliance ----------------
+with tab_meth:
+    v = res.validation
+    st.markdown("### How the plan is computed")
+    st.markdown(
+        "1. **Distances** — for every pair of nodes `d = floor(sqrt(dx² + dy²) + 0.5)` (EUC_2D integer edges); "
+        "a route's length is the sum of its integer edges **including both depot legs**.\n"
+        "2. **Start solution** — parallel **Clarke–Wright savings** (savings vectorised and sorted once). "
+        "Sweep and nearest-neighbour plans are also built for comparison.\n"
+        "3. **Granular local search** (30 nearest neighbours, O(1) move evaluation with cached loads, capacity "
+        "always checked): or-opt of 1–3 customers (incl. relocate), swap, 2-opt within routes, 2-opt* between "
+        "routes; first improvement until no move improves.\n"
+        "4. **Iterated ruin-and-recreate** — remove 10–40 customers (strings from nearby routes or a small route), "
+        "reinsert by cheapest feasible insertion in random order, local search on touched routes; "
+        "simulated-annealing acceptance cooling to ~0 at the deadline; the best feasible plan is always kept; "
+        "occasionally the smallest route is emptied.\n"
+        "5. **Independent validation** — recomputed from the uploaded file only: every customer exactly once, valid "
+        "node IDs, every route starts and ends at the depot with no depot inside, loads ≤ capacity, and the reported "
+        "distance equals the recomputed integer sum. Nothing is labelled feasible without passing this check.")
+    st.markdown("### Default benchmark mode")
+    st.table(pd.DataFrame([
+        {"Setting": "Capacity", "Value": DEFAULT_BENCHMARK.capacity},
+        {"Setting": "Fleet", "Value": DEFAULT_BENCHMARK.fleet},
+        {"Setting": "Distance", "Value": DEFAULT_BENCHMARK.distance},
+        {"Setting": "Objective", "Value": DEFAULT_BENCHMARK.objective},
+        {"Setting": "Extra constraints", "Value": DEFAULT_BENCHMARK.extra_constraints},
+        {"Setting": "Time limit", "Value": f"{DEFAULT_BENCHMARK.time_limit:g} s wall-clock (perf_counter, started before distance matrix)"},
+        {"Setting": "Seed", "Value": str(DEFAULT_BENCHMARK.seed)},
+    ]))
+    st.markdown("### This run")
+    checks = [
+        ("Mode", res.mode.upper()),
+        ("Elapsed optimisation time", f"{res.elapsed:.2f} s (limit {res.time_limit:g} s)"),
+        ("Best solution found at", f"{res.time_to_best:.2f} s" if res.time_to_best is not None else "—"),
+        ("Iterations", str(res.iterations)),
+        ("Validator verdict", "PASS" if v.get("feasible") else "FAIL"),
+        ("Recomputed distance", str(v.get("total_distance"))),
+        ("Missing / duplicate customers", f"{len(v.get('missing_customers', []))} / {len(v.get('duplicate_customers', []))}"),
+        ("Max route load", f"{max(v.get('route_loads') or [0])} of capacity {res.capacity}"),
+    ]
+    st.table(pd.DataFrame(checks, columns=["Check", "Result"]))
+    st.markdown("### Compliance notes")
+    st.markdown(
+        "- All routing logic is the group's own Python code (package `cvrp/`, numpy + standard library only); "
+        "no optimisation solvers, routing libraries, external services or precomputed routes.\n"
+        "- Uploaded files are parsed **in memory** and kept only in this browser session; no local instance files "
+        "are read.\n"
+        "- Scenario Lab runs are labelled **SCENARIO** and are never mixed with benchmark results.\n"
+        "- If no feasible plan is found within the limit, the app says so — that is *not* a proof of infeasibility.\n"
+        "- The same solver and defaults are available offline: "
+        "`python -m cvrp.solve file.vrp --time 30 --seed 42 --json out.json`.\n"
+        "- With a wall-clock limit, the number of iterations (and hence the result) can vary with machine load; "
+        "an identical seed reproduces exactly only under an iteration cap.")
