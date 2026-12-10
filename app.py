@@ -6,6 +6,7 @@ Uploaded files are parsed in memory and kept only in this browser session's stat
 from __future__ import annotations
 
 import hashlib
+import time
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -138,34 +139,71 @@ if not res.routes:
 # ---------------- map ----------------
 tab_map, tab_tab, tab_conv, tab_lab = st.tabs(["Route map", "Vehicle table", "Convergence", "🧪 Scenario Lab · SCENARIO"])
 idx = inst.id_to_index()
-with tab_map:
+def make_map(highlight=None, frac=1.0):
+    """Route map. ``highlight``: set of vehicle numbers drawn at full strength (others fade).
+    ``frac`` < 1 draws only the first part of every route (dispatch animation)."""
     fig = go.Figure()
     dmax = max(inst.demands[1:]) or 1
+    xs_all = [c[0] for c in inst.coords]
+    ys_all = [c[1] for c in inst.coords]
     for k, d in enumerate(res.route_details):
         seq = d["sequence"]
+        if frac < 1.0:
+            seq = seq[:max(1, int(round(frac * len(seq))))]
         xs = [inst.coords[idx[n]][0] for n in seq]
         ys = [inst.coords[idx[n]][1] for n in seq]
         col = PALETTE[k % len(PALETTE)]
-        fig.add_trace(go.Scatter(x=xs, y=ys, mode="lines", line=dict(color=col, width=2),
-                                 hoverinfo="skip", legendgroup=f"v{k}", name=f"Vehicle {d['vehicle']}"))
-        cust = seq[1:-1]
+        on = not highlight or d["vehicle"] in highlight
+        op = 1.0 if on else 0.12
+        fig.add_trace(go.Scatter(x=xs, y=ys, mode="lines", line=dict(color=col, width=3 if (on and highlight) else 2),
+                                 opacity=op, hoverinfo="skip", legendgroup=f"v{k}", name=f"Vehicle {d['vehicle']}"))
+        cust = [n for n in seq if n != inst.depot_id]
+        pos = {n: p + 1 for p, n in enumerate(d["sequence"][1:-1])}
         fig.add_trace(go.Scatter(
-            x=xs[1:-1], y=ys[1:-1], mode="markers", legendgroup=f"v{k}", showlegend=False,
+            x=[inst.coords[idx[n]][0] for n in cust], y=[inst.coords[idx[n]][1] for n in cust],
+            mode="markers", legendgroup=f"v{k}", showlegend=False, opacity=op,
             marker=dict(color=col, size=[6 + 12 * inst.demands[idx[n]] / dmax for n in cust],
                         line=dict(color="white", width=0.6)),
-            customdata=[[n, inst.demands[idx[n]], d["vehicle"], p + 1, len(cust)] for p, n in enumerate(cust)],
+            customdata=[[n, inst.demands[idx[n]], d["vehicle"], pos[n], d["customers"]] for n in cust],
             hovertemplate="Customer %{customdata[0]}<br>Demand %{customdata[1]}<br>Vehicle %{customdata[2]}"
                           "<br>Stop %{customdata[3]} of %{customdata[4]}<extra></extra>"))
+        if frac < 1.0 and len(seq) > 1:
+            fig.add_trace(go.Scatter(x=[xs[-1]], y=[ys[-1]], mode="markers", showlegend=False, hoverinfo="skip",
+                                     marker=dict(symbol="triangle-up", size=12, color=col,
+                                                 line=dict(color="#0F172A", width=1))))
     dx, dy = inst.coords[0]
     fig.add_trace(go.Scatter(x=[dx], y=[dy], mode="markers", name="Depot",
                              marker=dict(symbol="star", size=22, color="#0B1F44", line=dict(color="#FACC15", width=2)),
                              hovertemplate=f"Depot {inst.depot_id}<extra></extra>"))
+    pad_x = 0.03 * (max(xs_all) - min(xs_all) or 1)
+    pad_y = 0.03 * (max(ys_all) - min(ys_all) or 1)
     fig.update_layout(height=680, margin=dict(l=10, r=10, t=10, b=10), plot_bgcolor="#FFFFFF",
-                      legend=dict(itemclick="toggleothers", font=dict(size=10)),
-                      xaxis=dict(showgrid=True, gridcolor="#EEF2F7", zeroline=False),
-                      yaxis=dict(showgrid=True, gridcolor="#EEF2F7", zeroline=False, scaleanchor="x", scaleratio=1))
-    st.plotly_chart(fig, width="stretch")
-    st.caption("Click a vehicle in the legend to show only that route; double-click to restore all.")
+                      legend=dict(itemclick="toggleothers", font=dict(size=10)), uirevision="map",
+                      xaxis=dict(showgrid=True, gridcolor="#EEF2F7", zeroline=False,
+                                 range=[min(xs_all) - pad_x, max(xs_all) + pad_x]),
+                      yaxis=dict(showgrid=True, gridcolor="#EEF2F7", zeroline=False, scaleanchor="x", scaleratio=1,
+                                 range=[min(ys_all) - pad_y, max(ys_all) + pad_y]))
+    return fig
+
+
+with tab_map:
+    m1, m2 = st.columns([4, 1])
+    vehicles = [d["vehicle"] for d in res.route_details]
+    chosen = m1.multiselect("Highlight vehicles (other routes fade)", vehicles, default=[],
+                            format_func=lambda v: f"Vehicle {v}")
+    m2.write("")
+    animate = m2.button("▶ Animate dispatch", width="stretch")
+    holder = st.empty()
+    hl = set(chosen)
+    if animate:
+        steps = 30
+        for i in range(1, steps + 1):
+            holder.plotly_chart(make_map(hl, i / steps), width="stretch", key=f"anim_{i}")
+            time.sleep(0.12)
+    else:
+        holder.plotly_chart(make_map(hl), width="stretch", key="map_static")
+    st.caption("Highlight vehicles with the selector, or click a vehicle in the legend to isolate it "
+               "(double-click restores). ▶ Animate dispatch draws all routes leaving the depot step by step.")
 
 with tab_tab:
     df = pd.DataFrame([{
