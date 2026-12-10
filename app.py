@@ -25,13 +25,32 @@ CSS = """
        box-shadow: 0 6px 20px rgba(37,99,235,.25);}
 .hero h1 {color:#fff; font-size: 1.9rem; margin: 0; font-weight: 700; letter-spacing: -.02em;}
 .hero p {color: #DBEAFE; margin: .3rem 0 0 0; font-size: .95rem;}
-.kpi {background:#fff; border:1px solid #E2E8F0; border-radius:12px; padding:.85rem 1rem;
-      box-shadow: 0 1px 3px rgba(15,23,42,.06); height: 100%;}
-.kpi .lbl {font-size:.74rem; text-transform: uppercase; letter-spacing:.06em; color:#64748B; font-weight:600;}
-.kpi .val {font-size:1.45rem; font-weight:700; color:#0F172A; margin-top:.15rem;}
-.kpi .sub {font-size:.78rem; color:#64748B;}
-.badge {display:inline-block; padding:.28rem .7rem; border-radius:999px; font-size:.78rem;
-        font-weight:700; letter-spacing:.05em; margin-right:.4rem;}
+.kpi {background:#fff; border:1px solid #E2E8F0; border-radius:14px; padding:16px; height:100%;
+      box-shadow:0 4px 14px rgba(15,23,42,.06); display:flex; gap:12px; align-items:flex-start;}
+.kpi .ic {flex:0 0 36px; height:36px; border-radius:10px; background:linear-gradient(135deg,#DBEAFE,#EEF2FF);
+          display:flex; align-items:center; justify-content:center; font-size:1.05rem;}
+.kpi .lbl {font-size:.70rem; text-transform:uppercase; letter-spacing:.08em; color:#64748B; font-weight:600;}
+.kpi .val {font-size:1.45rem; font-weight:700; color:#0F172A; line-height:1.2; margin-top:4px; font-variant-numeric: tabular-nums;}
+.kpi .sub {font-size:.76rem; color:#64748B; margin-top:4px;}
+.kpi .sub.good {color:#15803D;} .kpi .sub.bad {color:#B91C1C;}
+.badge {display:inline-flex; align-items:center; gap:6px; padding:4px 12px; border-radius:999px; font-size:.74rem;
+        font-weight:700; letter-spacing:.06em; margin-right:8px;}
+.card {background:#fff; border:1px solid #E2E8F0; border-radius:14px; padding:16px 20px; box-shadow:0 4px 14px rgba(15,23,42,.06); margin-bottom:16px;}
+.inst {display:flex; flex-wrap:wrap; gap:8px 24px; font-size:.88rem; color:#334155;}
+.inst b {color:#0F172A;}
+/* chrome */
+#MainMenu, footer, [data-testid="stStatusWidget"], .stDeployButton, [data-testid="stAppDeployButton"] {display:none !important;}
+header[data-testid="stHeader"] {background: transparent;}
+/* sidebar */
+section[data-testid="stSidebar"] .block-container, section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] {padding-top: 16px;}
+.sb-brand {font-weight:700; font-size:1.05rem; color:#fff; margin: 0 0 4px 0;}
+.sb-tag {font-size:.76rem; color:#93C5FD; margin-bottom:16px;}
+.sb-label {font-variant: small-caps; text-transform: lowercase; letter-spacing:.08em; font-size:.95rem;
+           color:#93C5FD; font-weight:600; margin: 16px 0 8px 0; border-bottom:1px solid rgba(147,197,253,.25); padding-bottom:4px;}
+.sb-hint {font-size:.78rem; color:#CBD5E1; background:rgba(37,99,235,.18); border:1px dashed rgba(147,197,253,.5);
+          border-radius:10px; padding:8px 12px; margin-top:8px;}
+section[data-testid="stSidebar"] button[kind="primary"] {font-weight:700; letter-spacing:.02em; padding: 10px 0;}
+section[data-testid="stSidebar"] button:disabled {opacity:.45; cursor:not-allowed;}
 .b-ok {background:#DCFCE7; color:#166534; border:1px solid #86EFAC;}
 .b-bad {background:#FEE2E2; color:#991B1B; border:1px solid #FCA5A5;}
 .b-bench {background:#DBEAFE; color:#1E3A8A; border:1px solid #93C5FD;}
@@ -71,23 +90,32 @@ PALETTE = ["#2563EB", "#DC2626", "#059669", "#D97706", "#7C3AED", "#DB2777", "#0
            "#EA580C", "#4F46E5", "#0D9488", "#B91C1C", "#9333EA", "#CA8A04", "#0284C7", "#16A34A"]
 
 
-def kpi(col, label, value, sub=""):
-    col.markdown(f'<div class="kpi"><div class="lbl">{label}</div><div class="val">{value}</div>'
-                 f'<div class="sub">{sub}</div></div>', unsafe_allow_html=True)
+def kpi(col, icon, label, value, sub="", tone=""):
+    col.markdown(f'<div class="kpi"><div class="ic">{icon}</div><div><div class="lbl">{label}</div>'
+                 f'<div class="val">{value}</div><div class="sub {tone}">{sub}</div></div></div>',
+                 unsafe_allow_html=True)
+
+
+def section(title):
+    st.markdown(f'<div class="sec-h">{title}</div>', unsafe_allow_html=True)
 
 
 # ---------------- sidebar ----------------
 with st.sidebar:
-    st.markdown("### Problem input")
+    st.markdown('<div class="sb-brand">🚚 Route Control Tower</div><div class="sb-tag">CVRP decision support · Group 7</div>'
+                '<div class="sb-label">Problem input</div>', unsafe_allow_html=True)
     up = st.file_uploader("Upload a CVRP .vrp file", type=None,
                           help="Standard TSPLIB-style CVRP file (EUC_2D). Any filename is accepted.")
-    st.markdown("### Run settings")
+    st.markdown('<div class="sb-label">Run settings</div>', unsafe_allow_html=True)
     time_limit = st.slider("Time limit (s)", 1, 30, int(DEFAULT_BENCHMARK.time_limit))
     seed = st.number_input("Random seed", min_value=0, max_value=2**31 - 1, value=DEFAULT_BENCHMARK.seed, step=1)
     is_default = time_limit == DEFAULT_BENCHMARK.time_limit and seed == DEFAULT_BENCHMARK.seed
     st.caption("Default benchmark: original capacity, unlimited homogeneous fleet, integer EUC_2D distance, "
                "30 s, seed 42." + ("" if is_default else " **Current settings differ from the benchmark.**"))
+    st.markdown('<div class="sb-label">Run</div>', unsafe_allow_html=True)
     run = st.button("Optimize", type="primary", width="stretch", disabled=up is None)
+    if up is None:
+        st.markdown('<div class="sb-hint">⬆ Upload a .vrp file to enable <b>Optimize</b>.</div>', unsafe_allow_html=True)
 
 if up is None:
     st.markdown("""
@@ -129,8 +157,10 @@ if st.session_state.get("file_key") != key:
     st.session_state["scenarios"] = []
 
 lb = -(-inst.total_demand // inst.capacity)
-st.markdown(f"**Instance:** `{inst.name}` · {inst.n_customers} customers · capacity {inst.capacity} · "
-            f"total demand {inst.total_demand} · depot ID {inst.depot_id} · vehicle lower bound {lb}")
+st.markdown(f'<div class="card inst"><span>📄 <b>{inst.name}</b></span><span>Customers <b>{inst.n_customers:,}</b></span>'
+            f'<span>Capacity <b>{inst.capacity:,}</b></span><span>Total demand <b>{inst.total_demand:,}</b></span>'
+            f'<span>Depot ID <b>{inst.depot_id}</b></span><span>Vehicle lower bound <b>{lb}</b></span></div>',
+            unsafe_allow_html=True)
 
 if run:
     bar = st.progress(0.0, text="Starting optimisation…")
@@ -159,18 +189,26 @@ st.markdown(feas_b + mode_b + f'<span style="color:#64748B;font-size:.85rem">{re
 st.write("")
 
 util = (sum(d["utilization"] for d in res.route_details) / len(res.route_details)) if res.route_details else 0
+section("Key results")
 c = st.columns(6)
-kpi(c[0], "Total distance", f"{res.total_distance:,}" if res.total_distance is not None else "—",
-    f"Clarke–Wright start {res.constructions.get('clarke_wright', {}).get('distance', '—'):,}"
-    if res.constructions else "")
-kpi(c[1], "Vehicles", f"{res.vehicles}", f"lower bound {res.lower_bound_vehicles}")
-kpi(c[2], "Avg utilization", f"{100 * util:.1f}%", f"capacity {res.capacity}")
-kpi(c[3], "Elapsed time", f"{res.elapsed:.2f} s", f"limit {res.time_limit:g} s · seed {res.seed}")
-kpi(c[4], "Time of best", f"{res.time_to_best:.2f} s" if res.time_to_best is not None else "—",
-    f"{res.iterations} iterations")
-kpi(c[5], "Validator", "PASS" if res.validation.get("feasible") else "FAIL",
+cw_d = res.constructions.get("clarke_wright", {}).get("distance") if res.constructions else None
+if res.total_distance is not None and cw_d:
+    kpi(c[0], "📏", "Total distance", f"{res.total_distance:,}",
+        f"▼ {100 * (cw_d - res.total_distance) / cw_d:.1f}% vs Clarke–Wright {cw_d:,}", "good")
+else:
+    kpi(c[0], "📏", "Total distance", f"{res.total_distance:,}" if res.total_distance is not None else "—")
+gap_v = res.vehicles - res.lower_bound_vehicles
+kpi(c[1], "🚚", "Vehicles", f"{res.vehicles}", f"lower bound {res.lower_bound_vehicles}"
+    + ("" if gap_v <= 0 else f" · +{gap_v}"), "good" if gap_v <= 0 else "")
+kpi(c[2], "📦", "Avg utilization", f"{100 * util:.1f}%", f"capacity {res.capacity:,} per vehicle")
+kpi(c[3], "⏱️", "Elapsed time", f"{res.elapsed:.2f} s", f"limit {res.time_limit:g} s · seed {res.seed}",
+    "good" if res.elapsed <= res.time_limit else "bad")
+kpi(c[4], "🎯", "Time of best", f"{res.time_to_best:.2f} s" if res.time_to_best is not None else "—",
+    f"{res.iterations:,} iterations")
+kpi(c[5], "✅" if res.validation.get("feasible") else "⚠️", "Validator",
+    "PASS" if res.validation.get("feasible") else "FAIL",
     "coverage · depot · loads · distance" if res.validation.get("feasible")
-    else "; ".join(res.validation.get("errors", [])[:2]))
+    else "; ".join(res.validation.get("errors", [])[:2]), "good" if res.validation.get("feasible") else "bad")
 st.write("")
 
 if not res.routes:
